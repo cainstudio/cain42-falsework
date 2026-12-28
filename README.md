@@ -78,6 +78,14 @@ jobs:
 - A clean result is not proof of correctness.
 - Some tests may use helper assertions; review findings in context.
 
+## Role, tests and limits
+
+- **Role:** finds tests that cannot fail. It works on its own; the CAIN-42 engine does not depend on it.
+- **Tests:** 7. Run `pip install -e . pytest && pytest`.
+- **It misses, tried on 28 December 2026:** `assert x == x`, `assert f() or True`, `assert (f(), "msg")`, `assert len([]) >= 0`, `assert not False`, an assertion after `return` or `pytest.skip()`, an assertion under `if False:`, and `mock.assert_called()`. A clean scan therefore does not mean that the tests are good.
+
+**Independent checks: none.** All tests are our own. What FIRME AI claims about CAIN-42, with evidence and failures, is kept in one place: [status](https://github.com/cainstudio/cain-42-public-evidence/blob/main/README.md). This repository holds no result of the CAIN-42 research.
+
 ## Open core boundary
 
 **Open (this repo):** detector engine, CLI, rules, CI examples.  
