@@ -34,7 +34,7 @@ def _is_tautological_assert(node: ast.Assert) -> bool:
         op = t.ops[0]
         right = t.comparators[0]
         if isinstance(right, ast.Constant):
-            if isinstance(op, (ast.Eq, ast.Is, ast.LessEq, ast.GreaterEq)) and t.left.value == right.value:
+            if isinstance(op, (ast.Eq, ast.Is, ast.LtE, ast.GtE)) and t.left.value == right.value:
                 return True
     return False
 
