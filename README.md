@@ -82,6 +82,7 @@ jobs:
 
 - **Role:** finds tests that cannot fail. It works on its own; the CAIN-42 engine does not depend on it.
 - **Tests:** 20. Run `pip install -e . pytest && pytest`.
+- **Fixed after the Scan 16 audit:** the scanner crashed on any assertion comparing two constants, such as `assert 1 == 1`, because the code named `ast.LessEq` and `ast.GreaterEq`, which do not exist in Python. The whole scan ended in a traceback. It now reports those assertions, with tests.
 - **It misses, tried on 28 December 2026:** `assert f() or True`, `assert (f(), "msg")`, `assert len([]) >= 0`, `assert not False`, an assertion after `return` or `pytest.skip()` and an assertion under `if False:`: 7 of the 12 fake tests we tried. Found while preparing Scan 15: it also misses `except Exception: return` around the assertion. A clean scan therefore does not mean that the tests are good.
 - **Added after the Scan 15 audit:** `self.assertTrue(True)`, always-skipped tests, `assert f() == f()` (so also `assert x == x`) and `except AssertionError: pass` are now reported. The last three are medium: add `--fail-on medium` to fail on them.
 
