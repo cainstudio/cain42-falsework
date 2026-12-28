@@ -39,6 +39,38 @@ def _is_tautological_assert(node: ast.Assert) -> bool:
     return False
 
 
+def _is_tautological_call(node: ast.AST) -> bool:
+    """self.assertTrue(True), self.assertEqual(1, 1) and the like."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+        return False
+    values = [a.value for a in node.args if isinstance(a, ast.Constant)]
+    name = node.func.attr
+    if name in {"assertTrue", "assertFalse"} and values and isinstance(node.args[0], ast.Constant):
+        return bool(values[0]) is (name == "assertTrue")
+    if name in {"assertEqual", "assertEquals", "assertIs"} and len(node.args) >= 2 and all(isinstance(a, ast.Constant) for a in node.args[:2]):
+        return values[0] == values[1]
+    return False
+
+
+def _compares_with_itself(node: ast.AST) -> bool:
+    """assert f() == f(): true for wrong results too."""
+    if isinstance(node, ast.Assert) and isinstance(node.test, ast.Compare) and len(node.test.ops) == 1:
+        if isinstance(node.test.ops[0], (ast.Eq, ast.Is, ast.LtE, ast.GtE)):
+            return ast.dump(node.test.left) == ast.dump(node.test.comparators[0]) and not isinstance(node.test.left, ast.Constant)
+    return False
+
+
+def _names(node: ast.AST | None) -> set[str]:
+    return {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(node) if isinstance(n, (ast.Name, ast.Attribute))} if node else set()
+
+
+def _always_skipped(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """@skip, or a skip call as a direct statement of the test. skipif and a skip inside an if are not reported."""
+    if any("skip" in _names(d) for d in node.decorator_list):
+        return True
+    return any(isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and _names(s.value.func) & {"skip", "skipTest"} for s in node.body)
+
+
 def _is_empty_body(stmts: list[ast.stmt]) -> bool:
     if not stmts:
         return True
@@ -64,6 +96,8 @@ def _has_meaningful_assert(node: ast.AST) -> bool:
             # self.assertSomething / self.fail
             if isinstance(func, ast.Attribute):
                 name = func.attr
+                if _is_tautological_call(n):
+                    continue
                 if name.startswith("assert") or name in {"fail", "failUnless", "failIf"}:
                     return True
                 # pytest.raises(...) used as call (rare) counts
@@ -88,7 +122,7 @@ def _has_meaningful_assert(node: ast.AST) -> bool:
 
 def _has_tautological_assert(node: ast.AST) -> bool:
     for n in ast.walk(node):
-        if isinstance(n, ast.Assert) and _is_tautological_assert(n):
+        if (isinstance(n, ast.Assert) and _is_tautological_assert(n)) or _is_tautological_call(n):
             return True
     return False
 
@@ -99,7 +133,7 @@ def _has_swallows_exception(node: ast.AST) -> bool:
             body = [s for s in n.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))]
             if len(body) == 1 and isinstance(body[0], ast.Pass):
                 # except ...: pass
-                if n.type is None or (isinstance(n.type, ast.Name) and n.type.id in {"Exception", "BaseException"}):
+                if n.type is None or _names(n.type) & {"Exception", "BaseException", "AssertionError"}:
                     return True
     return False
 
@@ -128,6 +162,10 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
                 findings.append(Finding(path, line, name, "tautological_assert", "high", "Test contains only tautological assertions (always true)."))
             elif not has_meaningful:
                 findings.append(Finding(path, line, name, "no_assertion", "high", "Test has no meaningful assertion/expected-failure check."))
+            if any(_compares_with_itself(n) for n in ast.walk(node)):
+                findings.append(Finding(path, line, name, "self_comparison", "medium", "An expression is compared with itself; a wrong result passes too."))
+            if _always_skipped(node):
+                findings.append(Finding(path, line, name, "always_skipped", "medium", "Test is always skipped; it never checks anything."))
             if _has_swallows_exception(node):
                 findings.append(Finding(path, line, name, "swallowed_exception", "medium", "Test swallows broad exceptions with pass; failures may be hidden."))
     return findings
