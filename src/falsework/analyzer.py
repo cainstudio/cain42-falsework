@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import warnings
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any
@@ -19,36 +20,41 @@ class Finding:
         return asdict(self)
 
 
-TAUTOLOGICAL_ASSERTS = {
-    (True,),
-    (1,),
-    ("ok",),
-}
+# Only these may be calculated: no names, no calls, no arithmetic, so nothing of the scanned file is run.
+CONSTANT_PARTS = (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict, ast.UnaryOp, ast.BoolOp, ast.Compare,
+                  ast.unaryop, ast.boolop, ast.cmpop, ast.expr_context)
+UNITTEST = {"assertEqual": ast.Eq, "assertEquals": ast.Eq, "assertNotEqual": ast.NotEq, "assertIs": ast.Is, "assertIsNot": ast.IsNot,
+            "assertGreater": ast.Gt, "assertGreaterEqual": ast.GtE, "assertLess": ast.Lt, "assertLessEqual": ast.LtE,
+            "assertIn": ast.In, "assertNotIn": ast.NotIn}
+
+
+def _constant_truth(node: ast.expr) -> bool | None:
+    """True or False if the expression consists of constants only, otherwise None."""
+    if not all(isinstance(n, CONSTANT_PARTS) for n in ast.walk(node)):
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")       # "is" with a literal
+            return bool(eval(compile(ast.fix_missing_locations(ast.Expression(node)), "<constants>", "eval"), {"__builtins__": {}}))
+    except Exception:                             # for example 'a' > 1: such a test fails, it does not always pass
+        return None
 
 
 def _is_tautological_assert(node: ast.Assert) -> bool:
-    t = node.test
-    if isinstance(t, ast.Constant):
-        return bool(t.value) is True and t.value not in (False, 0, None, "")
-    if isinstance(t, ast.Compare) and isinstance(t.left, ast.Constant) and len(t.ops) == 1 and len(t.comparators) == 1:
-        op = t.ops[0]
-        right = t.comparators[0]
-        if isinstance(right, ast.Constant):
-            if isinstance(op, (ast.Eq, ast.Is, ast.LtE, ast.GtE)) and t.left.value == right.value:
-                return True
-    return False
+    return _constant_truth(node.test) is True
 
 
 def _is_tautological_call(node: ast.AST) -> bool:
-    """self.assertTrue(True), self.assertEqual(1, 1) and the like."""
+    """self.assertTrue(True), self.assertEqual(1, 1), self.assertGreater(2, 1) and the like."""
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
         return False
-    values = [a.value for a in node.args if isinstance(a, ast.Constant)]
     name = node.func.attr
-    if name in {"assertTrue", "assertFalse"} and values and isinstance(node.args[0], ast.Constant):
-        return bool(values[0]) is (name == "assertTrue")
-    if name in {"assertEqual", "assertEquals", "assertIs"} and len(node.args) >= 2 and all(isinstance(a, ast.Constant) for a in node.args[:2]):
-        return values[0] == values[1]
+    if name in {"assertTrue", "assertFalse"} and node.args:
+        return _constant_truth(node.args[0]) is (name == "assertTrue")
+    if name in {"assertIsNone", "assertIsNotNone"} and node.args:
+        return _constant_truth(ast.Compare(node.args[0], [ast.Is()], [ast.Constant(None)])) is (name == "assertIsNone")
+    if name in UNITTEST and len(node.args) >= 2:
+        return _constant_truth(ast.Compare(node.args[0], [UNITTEST[name]()], [node.args[1]])) is True
     return False
 
 

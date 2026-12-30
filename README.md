@@ -81,9 +81,10 @@ jobs:
 ## Role, tests and limits
 
 - **Role:** finds tests that cannot fail. It works on its own; the CAIN-42 engine does not depend on it.
-- **Tests:** 20. Run `pip install -e . pytest && pytest`.
-- **Fixed after the Scan 16 audit:** the scanner crashed on any assertion comparing two constants, such as `assert 1 == 1`, because the code named `ast.LessEq` and `ast.GreaterEq`, which do not exist in Python. The whole scan ended in a traceback. It now reports those assertions, with tests.
-- **It misses, tried on 28 December 2026:** `assert f() or True`, `assert (f(), "msg")`, `assert len([]) >= 0`, `assert not False`, an assertion after `return` or `pytest.skip()` and an assertion under `if False:`: 7 of the 12 fake tests we tried. Found while preparing Scan 15: it also misses `except Exception: return` around the assertion. A clean scan therefore does not mean that the tests are good.
+- **Tests:** 50. Run `pip install -e . pytest && pytest`.
+- **Fixed after the Scan 16 audit:** the scanner crashed on any assertion comparing two constants, such as `assert 1 == 1`, because the code named `ast.LessEq` and `ast.GreaterEq`, which do not exist in Python. The whole scan ended in a traceback. It now reports those assertions, with tests. **This README then said that assertions comparing two constants are reported. That was too much:** the Scan 17 audit showed that `assert 2 > 1` and `assert 1 != 2` were not.
+- **Changed after the Scan 17 audit:** an assertion made only of constants is now calculated, with every comparison, chains, `not`, `and`, `or`, and the matching `self.assert...` calls, and reported when it is always true. Constant expressions with arithmetic, f-strings or calls, such as `assert 1 + 1 == 2`, are still missed.
+- **It misses, tried on 28 December 2026:** `assert f() or True`, `assert (f(), "msg")`, `assert len([]) >= 0`, an assertion after `return` or `pytest.skip()` and an assertion under `if False:`: 6 of the 12 fake tests we tried (7 before the repair below). Found while preparing Scan 15: it also misses `except Exception: return` around the assertion. A clean scan therefore does not mean that the tests are good.
 - **Added after the Scan 15 audit:** `self.assertTrue(True)`, always-skipped tests, `assert f() == f()` (so also `assert x == x`) and `except AssertionError: pass` are now reported. The last three are medium: add `--fail-on medium` to fail on them.
 
 **Independent checks: none.** All tests are our own. What FIRME AI claims about CAIN-42, with evidence and failures, is kept in one place: [status](https://github.com/cainstudio/cain-42-public-evidence/blob/main/README.md). This repository holds no result of the CAIN-42 research.
